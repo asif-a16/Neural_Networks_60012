@@ -2,6 +2,7 @@ import torch
 import pickle
 import numpy as np
 import pandas as pd
+from sklearn.preprocessing import LabelBinarizer
 
 class Regressor:
 
@@ -57,9 +58,94 @@ class Regressor:
         #                       ** START OF YOUR CODE **
         #######################################################################
 
-        # Replace this code with your own
-        # Return preprocessed x and y, return None for y if it was None
-        return x, (y if isinstance(y, pd.DataFrame) else None)
+        # Ensure x is a DataFrame
+        if isinstance(x, np.ndarray):
+            x = pd.DataFrame(x)
+        if isinstance(y, np.ndarray):
+            y = pd.DataFrame(y)
+
+        ###################################################################
+        # 1. Fill missing values (fit on training, reuse on testing)
+        ###################################################################
+        if training:
+            # compute fill values for each column
+            self.fill_values = x.median(numeric_only=True).to_dict()
+
+            # for non-numerical columns: fill with most frequent
+            for col in x.select_dtypes(include=["object"]).columns:
+                self.fill_values[col] = x[col].mode()[0]
+
+        # apply fill values
+        x = x.fillna(self.fill_values)
+
+        ###################################################################
+        # 2. Handle categorical values with LabelBinarizer
+        ###################################################################
+        categorical_cols = x.select_dtypes(include=["object"]).columns
+        numerical_cols = x.select_dtypes(exclude=["object"]).columns
+
+        onehot_blocks = []
+        if training:
+            self.lb_encoders = {}  # store encoders
+            for col in categorical_cols:
+                lb = LabelBinarizer()
+                encoded = lb.fit_transform(x[col])
+
+                # if only one class, LB returns a 1-D array; reshape
+                if encoded.ndim == 1:
+                    encoded = encoded.reshape(-1, 1)
+
+                self.lb_encoders[col] = lb
+                onehot_blocks.append(encoded)
+
+        else:
+            # apply previously fitted encoders
+            for col in categorical_cols:
+                lb = self.lb_encoders[col]
+                encoded = lb.transform(x[col])
+
+                if encoded.ndim == 1:
+                    encoded = encoded.reshape(-1, 1)
+
+                onehot_blocks.append(encoded)
+
+        ###################################################################
+        # 3. Normalize numerical features
+        ###################################################################
+        num_data = x[numerical_cols].to_numpy()
+
+        if training:
+            self.num_means = num_data.mean(axis=0)
+            self.num_stds = num_data.std(axis=0)
+            self.num_stds[self.num_stds == 0] = 1  # avoid divide-by-zero
+
+        num_data = (num_data - self.num_means) / self.num_stds
+
+        ###################################################################
+        # 4. Concatenate processed numerical + one-hot categorical features
+        ###################################################################
+        if onehot_blocks:
+            x_processed = np.concatenate([num_data] + onehot_blocks, axis=0)
+        else:
+            x_processed = num_data
+
+        ###################################################################
+        # 5. preprocess target y
+        ###################################################################
+        if y is None:
+            return x_processed, None
+
+        # y should simply be numeric; fill missing and normalize
+        y = y.copy()
+
+        if training:
+            self.y_mean = y.mean().iloc[0]
+            self.y_std = y.std(ddof=0).iloc[0] or 1.0
+
+        y = (y - self.y_mean) / self.y_std
+        y_processed = y.to_numpy()
+
+        return x_processed, y_processed
 
         #######################################################################
         #                       ** END OF YOUR CODE **
