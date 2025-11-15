@@ -120,7 +120,9 @@ class SigmoidLayer(Layer):
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        s = 1 / (1 + np.exp(-x))
+        self._cache_current = s
+        return s
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -143,7 +145,9 @@ class SigmoidLayer(Layer):
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        a = self._cache_current
+        derivative = a * (1 - a)
+        return grad_z * derivative
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -177,7 +181,8 @@ class ReluLayer(Layer):
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        x = self._cache_current = x
+        return np.maximum(0, x)
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -200,7 +205,9 @@ class ReluLayer(Layer):
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        x = self._cache_current
+        positive_mask = (x > 0).astype(float)
+        return grad_z * positive_mask
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -226,12 +233,12 @@ class LinearLayer(Layer):
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        self._W = None
-        self._b = None
+        self._W = xavier_init((n_in, n_out))
+        self._b = np.zeros(n_out)
 
         self._cache_current = None
-        self._grad_W_current = None
-        self._grad_b_current = None
+        self._grad_W_current = np.zeros_like(self._W)
+        self._grad_b_current = np.zeros_like(self._b)
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -253,7 +260,8 @@ class LinearLayer(Layer):
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        self._cache_current = x
+        return x.dot(self._W) + self._b
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -276,7 +284,13 @@ class LinearLayer(Layer):
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        x = self._cache_current
+        self._grad_W_current = x.T.dot(grad_z)
+        self._grad_b_current = grad_z.sum(axis=0)
+        grad_x = grad_z.dot(self._W.T)
+        
+        return grad_x
+        
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -293,7 +307,9 @@ class LinearLayer(Layer):
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        self._W -= learning_rate * self._grad_W_current
+        self._b -= learning_rate * self._grad_b_current
+        
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -326,7 +342,20 @@ class MultiLayerNetwork:
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        self._layers = None
+        assert len(neurons) == len(activations), "Length of neurons and activations must be the same."
+        self._layers = []
+        n_in = input_dim
+        for n_out, activation in zip(neurons, activations):
+            self._layers.append(LinearLayer(n_in, n_out))
+            if activation == "relu":
+                self._layers.append(ReluLayer())
+            elif activation == "sigmoid":
+                self._layers.append(SigmoidLayer())
+            elif activation == "identity":
+                pass
+            else:
+                raise ValueError(f"Unsupported activation function: {activation}")
+            n_in = n_out
         #######################################################################
         #                       ** END OF YOUR CODE **
         #######################################################################
@@ -345,7 +374,10 @@ class MultiLayerNetwork:
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        return np.zeros((1, self.neurons[-1])) # Replace with your own code
+        out = x
+        for layer in self._layers:
+            out = layer(out)
+        return out
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -369,7 +401,10 @@ class MultiLayerNetwork:
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        grad = grad_z
+        for layer in reversed(self._layers):
+            grad = layer.backward(grad)
+        return grad
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -386,7 +421,8 @@ class MultiLayerNetwork:
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        for layer in self._layers:
+            layer.update_params(learning_rate)
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -447,7 +483,12 @@ class Trainer:
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        self._loss_layer = None
+        if loss_fun == "mse":
+            self._loss_layer = MSELossLayer()
+        elif loss_fun == "cross_entropy":
+            self._loss_layer = CrossEntropyLossLayer()      
+        else:
+            raise ValueError(f"Unsupported loss function: {loss_fun}")
         #######################################################################
         #                       ** END OF YOUR CODE **
         #######################################################################
@@ -470,7 +511,12 @@ class Trainer:
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        assert len(input_dataset) == len(target_dataset)
+        indices = np.random.permutation(len(input_dataset))
+        shuffled_inputs = input_dataset[indices]
+        shuffled_targets = target_dataset[indices]
+        
+        return shuffled_inputs, shuffled_targets
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -499,7 +545,24 @@ class Trainer:
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        n_samples = input_dataset.shape[0]
+        for epoch in range(self.nb_epoch):
+            if self.shuffle_flag:
+                input_dataset, target_dataset = self.shuffle(input_dataset, target_dataset)
+            else: 
+                input_dataset, target_dataset = input_dataset, target_dataset
+            
+            for start_idx in range(0, n_samples, self.batch_size):
+                end_idx = min(start_idx + self.batch_size, n_samples)
+                batch_inputs = input_dataset[start_idx:end_idx]
+                batch_targets = target_dataset[start_idx:end_idx]
+
+                predictions = self.network(batch_inputs)
+                loss = self._loss_layer.forward(predictions, batch_targets)
+
+                grad_loss = self._loss_layer.backward()
+                self.network.backward(grad_loss)
+                self.network.update_params(self.learning_rate)
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -522,7 +585,9 @@ class Trainer:
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        predict = self.network(input_dataset)
+        loss = self._loss_layer.forward(predict, target_dataset)
+        return loss
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -547,7 +612,12 @@ class Preprocessor:
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        data = np.asarray(data)
+        
+        self.min = data.min(axis=0)
+        self.max = data.max(axis=0)
+        self.range = self.max - self.min
+        
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -566,7 +636,10 @@ class Preprocessor:
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        data = np.asarray(data)
+        safe_range = np.where(self.range == 0, 1, self.range)
+        normalized_data = (data - self.min) / safe_range
+        return normalized_data
 
         #######################################################################
         #                       ** END OF YOUR CODE **
@@ -585,7 +658,11 @@ class Preprocessor:
         #######################################################################
         #                       ** START OF YOUR CODE **
         #######################################################################
-        pass
+        data = np.asarray(data)
+        safe_range = np.where(self.range == 0, 1, self.range)
+        reverted_data = data * safe_range + self.min
+        return reverted_data
+            
 
         #######################################################################
         #                       ** END OF YOUR CODE **

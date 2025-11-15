@@ -2,3 +2,4 @@
 **/*.pyc
 venv
 **/site-packages
+test1.py
