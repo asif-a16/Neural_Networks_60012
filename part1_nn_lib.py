@@ -117,16 +117,9 @@ class SigmoidLayer(Layer):
         Returns:
             {np.ndarray} -- Output array of shape (batch_size, n_out)
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         s = 1 / (1 + np.exp(-x))
         self._cache_current = s
         return s
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
     def backward(self, grad_z):
         """
@@ -142,16 +135,9 @@ class SigmoidLayer(Layer):
             {np.ndarray} -- Array containing gradient with respect to layer
                 input, of shape (batch_size, n_in).
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         a = self._cache_current
         derivative = a * (1 - a)
         return grad_z * derivative
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
 
 class ReluLayer(Layer):
@@ -178,15 +164,8 @@ class ReluLayer(Layer):
         Returns:
             {np.ndarray} -- Output array of shape (batch_size, n_out)
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         x = self._cache_current = x
         return np.maximum(0, x)
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
     def backward(self, grad_z):
         """
@@ -202,17 +181,9 @@ class ReluLayer(Layer):
             {np.ndarray} -- Array containing gradient with respect to layer
                 input, of shape (batch_size, n_in).
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         x = self._cache_current
         positive_mask = (x > 0).astype(float)
         return grad_z * positive_mask
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
-
 
 class LinearLayer(Layer):
     """
@@ -230,19 +201,12 @@ class LinearLayer(Layer):
         self.n_in = n_in
         self.n_out = n_out
 
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         self._W = xavier_init((n_in, n_out))
         self._b = np.zeros(n_out)
 
         self._cache_current = None
         self._grad_W_current = np.zeros_like(self._W)
         self._grad_b_current = np.zeros_like(self._b)
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
     def forward(self, x):
         """
@@ -257,15 +221,8 @@ class LinearLayer(Layer):
         Returns:
             {np.ndarray} -- Output array of shape (batch_size, n_out)
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         self._cache_current = x
         return x.dot(self._W) + self._b
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
     def backward(self, grad_z):
         """
@@ -281,20 +238,12 @@ class LinearLayer(Layer):
             {np.ndarray} -- Array containing gradient with respect to layer
                 input, of shape (batch_size, n_in).
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         x = self._cache_current
         self._grad_W_current = x.T.dot(grad_z)
         self._grad_b_current = grad_z.sum(axis=0)
         grad_x = grad_z.dot(self._W.T)
         
         return grad_x
-        
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
     def update_params(self, learning_rate):
         """
@@ -304,16 +253,8 @@ class LinearLayer(Layer):
         Arguments:
             learning_rate {float} -- Learning rate of update step.
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         self._W -= learning_rate * self._grad_W_current
         self._b -= learning_rate * self._grad_b_current
-        
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
 
 class MultiLayerNetwork:
@@ -339,9 +280,6 @@ class MultiLayerNetwork:
         self.neurons = neurons
         self.activations = activations
 
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         assert len(neurons) == len(activations), "Length of neurons and activations must be the same."
         self._layers = []
         n_in = input_dim
@@ -356,9 +294,6 @@ class MultiLayerNetwork:
             else:
                 raise ValueError(f"Unsupported activation function: {activation}")
             n_in = n_out
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
     def forward(self, x):
         """
@@ -371,17 +306,10 @@ class MultiLayerNetwork:
             {np.ndarray} -- Output array of shape (batch_size,
                 #_neurons_in_final_layer)
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         out = x
         for layer in self._layers:
             out = layer(out)
         return out
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
     def __call__(self, x):
         return self.forward(x)
@@ -398,17 +326,10 @@ class MultiLayerNetwork:
             {np.ndarray} -- Array containing gradient with respect to layer
                 input, of shape (batch_size, input_dim).
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         grad = grad_z
         for layer in reversed(self._layers):
             grad = layer.backward(grad)
         return grad
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
     def update_params(self, learning_rate):
         """
@@ -418,15 +339,8 @@ class MultiLayerNetwork:
         Arguments:
             learning_rate {float} -- Learning rate of update step.
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         for layer in self._layers:
             layer.update_params(learning_rate)
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
 
 def save_network(network, fpath):
@@ -480,18 +394,12 @@ class Trainer:
         self.loss_fun = loss_fun
         self.shuffle_flag = shuffle_flag
 
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         if loss_fun == "mse":
             self._loss_layer = MSELossLayer()
         elif loss_fun == "cross_entropy":
             self._loss_layer = CrossEntropyLossLayer()      
         else:
             raise ValueError(f"Unsupported loss function: {loss_fun}")
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
     @staticmethod
     def shuffle(input_dataset, target_dataset):
@@ -508,19 +416,12 @@ class Trainer:
             - {np.ndarray} -- shuffled inputs.
             - {np.ndarray} -- shuffled_targets.
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         assert len(input_dataset) == len(target_dataset)
         indices = np.random.permutation(len(input_dataset))
         shuffled_inputs = input_dataset[indices]
         shuffled_targets = target_dataset[indices]
         
         return shuffled_inputs, shuffled_targets
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
     def train(self, input_dataset, target_dataset):
         """
@@ -542,9 +443,6 @@ class Trainer:
             - target_dataset {np.ndarray} -- Array of corresponding targets, of
                 shape (#_training_data_points, #output_neurons).
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         n_samples = input_dataset.shape[0]
         for epoch in range(self.nb_epoch):
             if self.shuffle_flag:
@@ -564,10 +462,6 @@ class Trainer:
                 self.network.backward(grad_loss)
                 self.network.update_params(self.learning_rate)
 
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
-
     def eval_loss(self, input_dataset, target_dataset):
         """
         Function that evaluate the loss function for given data. Returns
@@ -582,16 +476,9 @@ class Trainer:
         Returns:
             a scalar value -- the loss
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         predict = self.network(input_dataset)
         loss = self._loss_layer.forward(predict, target_dataset)
         return loss
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
 
 class Preprocessor:
@@ -609,19 +496,11 @@ class Preprocessor:
             data {np.ndarray} dataset used to determine the parameters for
             the normalization.
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         data = np.asarray(data)
         
         self.min = data.min(axis=0)
         self.max = data.max(axis=0)
         self.range = self.max - self.min
-        
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
     def apply(self, data):
         """
@@ -633,17 +512,10 @@ class Preprocessor:
         Returns:
             {np.ndarray} normalized dataset.
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         data = np.asarray(data)
         safe_range = np.where(self.range == 0, 1, self.range)
         normalized_data = (data - self.min) / safe_range
         return normalized_data
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
 
     def revert(self, data):
         """
@@ -655,19 +527,10 @@ class Preprocessor:
         Returns:
             {np.ndarray} reverted dataset.
         """
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
         data = np.asarray(data)
         safe_range = np.where(self.range == 0, 1, self.range)
         reverted_data = data * safe_range + self.min
         return reverted_data
-            
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
-
 
 def example_main():
     input_dim = 4
