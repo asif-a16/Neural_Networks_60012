@@ -231,50 +231,69 @@ def load_regressor():
     return trained_model
 
 
+
 def perform_hyperparameter_search(x, y):
-    """
-    Simplified hyperparameter search using grid search.
-    For the full assignment, you might want to use RandomizedSearchCV or similar.
-    """
-    # Smaller grid for faster search
+    # 1. split the data into training and validation sets
+    x_train, x_val, y_train, y_val = train_test_split(
+        x, y, test_size=0.2, random_state=42
+    )
+
     param_grid = {
         'learning_rate': [0.0001, 0.001],
         'batch_size': [32, 64],
-        'nb_epoch': [100],  # Fixed - use early stopping instead
+        'nb_epoch': [100],
         'hidden_layers': [2, 3],
         'neurons_config': [[128, 64], [64, 32, 16]]
     }
 
     best_score = -np.inf
     best_params = None
-    best_model = None
 
-    # Simple grid search
     for lr in param_grid['learning_rate']:
         for bs in param_grid['batch_size']:
             for hl, neurons in zip(param_grid['hidden_layers'], param_grid['neurons_config']):
-                print(f"Testing: lr={lr}, bs={bs}, layers={hl}, neurons={neurons}")
+                neurons_used = neurons[:hl]
+                print(f"Testing: lr={lr}, bs={bs}, layers={hl}, neurons={neurons_used}")
 
+                # 2. use the training split to train the model
                 regressor = Regressor(
-                    x,
-                    nb_epoch=100,
+                    x_train,
+                    nb_epoch=param_grid['nb_epoch'][0],
                     batch_size=bs,
                     learning_rate=lr,
                     hidden_layers=hl,
-                    neurons=neurons[:hl]  # Match neurons to layer count
+                    neurons=neurons_used,
                 )
 
-                regressor.fit(x, y)
-                score = regressor.score(x, y)
+                # 3. train on the training split
+                regressor.fit(x_train, y_train)
+
+                # 4. score on the validation split
+                score = regressor.score(x_val, y_val)
 
                 if score > best_score:
                     best_score = score
-                    best_params = {'lr': lr, 'bs': bs, 'hl': hl, 'neurons': neurons[:hl]}
-                    best_model = regressor
+                    best_params = {
+                        'lr': lr,
+                        'bs': bs,
+                        'hl': hl,
+                        'neurons': neurons_used,
+                    }
 
+    # 5. use best hyperparameters retrain on full dataset to get a new model
+    print(f"\nBest params on validation set: {best_params}")
+    print(f"Best validation R² score: {best_score:.4f}")
+
+    best_model = Regressor(
+        x,
+        nb_epoch=param_grid['nb_epoch'][0],
+        batch_size=best_params['bs'],
+        learning_rate=best_params['lr'],
+        hidden_layers=best_params['hl'],
+        neurons=best_params['neurons'],
+    )
+    best_model.fit(x, y)
     save_regressor(best_model)
-    print(f"\nBest params: {best_params}")
-    print(f"Best R² score: {best_score:.4f}")
 
     return best_params
 
