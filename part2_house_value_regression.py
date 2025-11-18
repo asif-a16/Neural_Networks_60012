@@ -1,307 +1,307 @@
+import copy
 import torch
+import pandas as pd
+from sklearn.impute import SimpleImputer
+import torch.nn as nn
 import pickle
 import numpy as np
-import pandas as pd
-from sklearn.preprocessing import LabelBinarizer
+from sklearn.metrics import mean_squared_error, r2_score
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.model_selection import train_test_split
+from itertools import product
 
-class Regressor:
 
-    def __init__(self, x, nb_epoch = 1000):
-        # You can add any input parameters you need
-        # Remember to set them with a default value for LabTS tests
-        """ 
+class Regressor(nn.Module):
+
+    def __init__(self, x, nb_epoch=100, output_size=1, batch_size=32,
+                 learning_rate=0.001, hidden_layers=3, neurons=[128, 64, 32]):
+        """
         Initialise the model.
-          
+
         Arguments:
-            - x {pd.DataFrame} -- Raw input data of shape 
-                (batch_size, input_size), used to compute the size 
+            - x {pd.DataFrame} -- Raw input data of shape
+                (batch_size, input_size), used to compute the size
                 of the network.
             - nb_epoch {int} -- number of epochs to train the network.
-
         """
+        super(Regressor, self).__init__()
 
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
-
-        # Replace this code with your own
-        X, _ = self._preprocessor(x, training = True)
+        # Preprocessing the input data and storing model hyperparameters
+        X, _ = self._preprocessor(x=x, training=True)
         self.input_size = X.shape[1]
-        self.output_size = 1
-        self.nb_epoch = nb_epoch 
-        return
+        self.output_size = output_size
+        self.nb_epoch = nb_epoch
+        self.batch_size = batch_size
+        self.learning_rate = learning_rate
+        self.hidden_layers = hidden_layers
+        self.neurons = neurons
 
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
+        # Build network architecture
+        assert len(self.neurons) == self.hidden_layers
+        layers = []
+        in_features = self.input_size
 
-    def _preprocessor(self, x, y = None, training = False):
-        """ 
-        Preprocess input of the network.
-          
-        Arguments:
-            - x {pd.DataFrame} -- Raw input array of shape 
-                (batch_size, input_size).
-            - y {pd.DataFrame} -- Raw target array of shape (batch_size, 1).
-            - training {boolean} -- Boolean indicating if we are training or 
-                testing the model.
+        for n_neurons in self.neurons:
+            layers.append(nn.Linear(in_features, n_neurons))
+            layers.append(nn.ReLU())
+            in_features = n_neurons
 
-        Returns:
-            - {torch.tensor} or {numpy.ndarray} -- Preprocessed input array of
-              size (batch_size, input_size). The input_size does not have to be the same as the input_size for x above.
-            - {torch.tensor} or {numpy.ndarray} -- Preprocessed target array of
-              size (batch_size, 1).
-            
+        # Output layer
+        layers.append(nn.Linear(in_features, self.output_size))
+        self.model = nn.Sequential(*layers)
+
+        # Loss and optimizer
+        self.loss_fnc = nn.MSELoss()
+        self.optimizer = torch.optim.Adam(self.model.parameters(), lr=self.learning_rate)
+
+        # For tracking best model
+        self.best_mse = np.inf
+        self.best_weights = None
+
+    def _preprocessor(self, x, y=None, training=False):
         """
-
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
-
-        # Ensure x is a DataFrame
-        if isinstance(x, np.ndarray):
-            x = pd.DataFrame(x)
-        if isinstance(y, np.ndarray):
-            y = pd.DataFrame(y)
-
-        ###################################################################
-        # 1. Fill missing values (fit on training, reuse on testing)
-        ###################################################################
+        Preprocess input of the network.
+        """
         if training:
-            # compute fill values for each column
-            self.fill_values = x.median(numeric_only=True).to_dict()
+            self.fillValues = SimpleImputer(strategy="mean")
+            self.scaler = StandardScaler()
+            self.encoder = OneHotEncoder(sparse_output=False, handle_unknown="ignore")
+            self.target_scaler = StandardScaler()
 
-            # for non-numerical columns: fill with most frequent
-            for col in x.select_dtypes(include=["object"]).columns:
-                self.fill_values[col] = x[col].mode()[0]
-
-        # apply fill values
-        x = x.fillna(self.fill_values)
-
-        ###################################################################
-        # 2. Handle categorical values with LabelBinarizer
-        ###################################################################
+        x = x.copy()
+        numeric_cols = x.select_dtypes(include=["number"]).columns
         categorical_cols = x.select_dtypes(include=["object"]).columns
-        numerical_cols = x.select_dtypes(exclude=["object"]).columns
 
-        onehot_blocks = []
-        if training:
-            self.lb_encoders = {}  # store encoders
-            for col in categorical_cols:
-                lb = LabelBinarizer()
-                encoded = lb.fit_transform(x[col])
+        # Process numerical data
+        if len(numeric_cols) > 0:
+            if training:
+                x[numeric_cols] = self.fillValues.fit_transform(x[numeric_cols])
+                x[numeric_cols] = self.scaler.fit_transform(x[numeric_cols])
+            else:
+                x[numeric_cols] = self.fillValues.transform(x[numeric_cols])
+                x[numeric_cols] = self.scaler.transform(x[numeric_cols])
 
-                # if only one class, LB returns a 1-D array; reshape
-                if encoded.ndim == 1:
-                    encoded = encoded.reshape(-1, 1)
+        # Process categorical data
+        if len(categorical_cols) > 0:
+            if training:
+                encoded = self.encoder.fit_transform(x[categorical_cols])
+            else:
+                encoded = self.encoder.transform(x[categorical_cols])
 
-                self.lb_encoders[col] = lb
-                onehot_blocks.append(encoded)
+            encoded_df = pd.DataFrame(
+                encoded,
+                columns=self.encoder.get_feature_names_out(categorical_cols),
+                index=x.index,
+            )
+            x = pd.concat([x.drop(columns=categorical_cols), encoded_df], axis=1)
 
-        else:
-            # apply previously fitted encoders
-            for col in categorical_cols:
-                lb = self.lb_encoders[col]
-                encoded = lb.transform(x[col])
+        # Process target
+        if y is not None:
+            if training:
+                y = self.target_scaler.fit_transform(y.values.reshape(-1, 1))
+            else:
+                y = self.target_scaler.transform(y.values.reshape(-1, 1))
 
-                if encoded.ndim == 1:
-                    encoded = encoded.reshape(-1, 1)
+        # Convert to tensors
+        x = torch.tensor(x.to_numpy(), dtype=torch.float32)
+        y = torch.tensor(y, dtype=torch.float32).view(-1, 1) if y is not None else None
 
-                onehot_blocks.append(encoded)
+        return x, y
 
-        ###################################################################
-        # 3. Normalize numerical features
-        ###################################################################
-        num_data = x[numerical_cols].to_numpy()
+    @staticmethod
+    def shuffle(input_dataset, target_dataset):
+        """Shuffle dataset."""
+        indices = torch.randperm(input_dataset.shape[0])
+        return input_dataset[indices], target_dataset[indices]
 
-        if training:
-            self.num_means = num_data.mean(axis=0)
-            self.num_stds = num_data.std(axis=0)
-            self.num_stds[self.num_stds == 0] = 1  # avoid divide-by-zero
+    def forward(self, x):
+        """Forward pass through the network."""
+        return self.model(x)
 
-        num_data = (num_data - self.num_means) / self.num_stds
-
-        ###################################################################
-        # 4. Concatenate processed numerical + one-hot categorical features
-        ###################################################################
-        if onehot_blocks:
-            x_processed = np.concatenate([num_data] + onehot_blocks, axis=0)
-        else:
-            x_processed = num_data
-
-        ###################################################################
-        # 5. preprocess target y
-        ###################################################################
-        if y is None:
-            return x_processed, None
-
-        # y should simply be numeric; fill missing and normalize
-        y = y.copy()
-
-        if training:
-            self.y_mean = y.mean().iloc[0]
-            self.y_std = y.std(ddof=0).iloc[0] or 1.0
-
-        y = (y - self.y_mean) / self.y_std
-        y_processed = y.to_numpy()
-
-        return x_processed, y_processed
-
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
-
-        
     def fit(self, x, y):
         """
-        Regressor training function
-
-        Arguments:
-            - x {pd.DataFrame} -- Raw input array of shape 
-                (batch_size, input_size).
-            - y {pd.DataFrame} -- Raw output array of shape (batch_size, 1).
-
-        Returns:
-            self {Regressor} -- Trained model.
-
+        Regressor training function with early stopping.
         """
+        # Split into train and validation
+        x_train, x_val, y_train, y_val = train_test_split(x, y, test_size=0.2, random_state=42)
 
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
+        x_train, y_train = self._preprocessor(x_train, y_train, training=True)
+        x_val, y_val = self._preprocessor(x_val, y_val, training=False)
 
-        X, Y = self._preprocessor(x, y = y, training = True) # Do not forget
+        # Early stopping parameters
+        patience = 15
+        no_improvement_counter = 0
+
+        for epoch in range(self.nb_epoch):
+            self.model.train()
+            x_train, y_train = self.shuffle(x_train, y_train)
+
+            # Mini-batch training
+            for start in range(0, len(x_train), self.batch_size):
+                end = start + self.batch_size
+                batch_x = x_train[start:end]
+                batch_y = y_train[start:end]
+
+                # Forward pass
+                y_hat = self.forward(batch_x)
+                loss = self.loss_fnc(y_hat, batch_y)
+
+                # Backward pass
+                self.optimizer.zero_grad()
+                loss.backward()
+                self.optimizer.step()
+
+            # Validation
+            self.model.eval()
+            with torch.no_grad():
+                val_pred = self.forward(x_val)
+                val_mse = self.loss_fnc(val_pred, y_val).item()
+
+            # Early stopping check
+            if val_mse < self.best_mse:
+                self.best_mse = val_mse
+                self.best_weights = copy.deepcopy(self.model.state_dict())
+                no_improvement_counter = 0
+            else:
+                no_improvement_counter += 1
+
+            if no_improvement_counter >= patience:
+                print(f"Early stopping at epoch {epoch + 1}")
+                break
+
+        # Load best weights
+        if self.best_weights is not None:
+            self.model.load_state_dict(self.best_weights)
+
         return self
 
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
-
-            
     def predict(self, x):
         """
-        Output the value corresponding to an input x.
-
-        Arguments:
-            x {pd.DataFrame} -- Raw input array of shape 
-                (batch_size, input_size).
-
-        Returns:
-            {np.ndarray} -- Predicted value for the given input (batch_size, 1).
-
+        Predict the output corresponding to input x.
         """
+        X, _ = self._preprocessor(x, training=False)
 
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
+        with torch.no_grad():
+            predictions = self.forward(X).numpy()
 
-        X, _ = self._preprocessor(x, training = False) # Do not forget
-        pass
+        # Inverse transform to original scale
+        if hasattr(self, "target_scaler"):
+            predictions = self.target_scaler.inverse_transform(predictions)
 
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
+        return predictions
 
     def score(self, x, y):
         """
-        Function to evaluate the model accuracy on a validation dataset.
-
-        Arguments:
-            - x {pd.DataFrame} -- Raw input array of shape 
-                (batch_size, input_size).
-            - y {pd.DataFrame} -- Raw output array of shape (batch_size, 1).
-
-        Returns:
-            {float} -- Quantification of the efficiency of the model.
-
+        Evaluate model performance using R² score.
         """
+        X, Y = self._preprocessor(x, y=y, training=False)
 
-        #######################################################################
-        #                       ** START OF YOUR CODE **
-        #######################################################################
+        with torch.no_grad():
+            predictions = self.forward(X).numpy()
 
-        X, Y = self._preprocessor(x, y = y, training = False) # Do not forget
-        return 0 # Replace this code with your own
+        # Inverse transform both predictions and true values
+        if hasattr(self, "target_scaler"):
+            predictions = self.target_scaler.inverse_transform(predictions)
+            true_values = self.target_scaler.inverse_transform(Y.numpy())
+        else:
+            true_values = Y.numpy()
 
-        #######################################################################
-        #                       ** END OF YOUR CODE **
-        #######################################################################
+        # Calculate metrics
+        r2 = r2_score(true_values, predictions)
+        mse = mean_squared_error(true_values, predictions)
+        rmse = np.sqrt(mse)
+
+        print(f"R² Score: {r2:.4f}, MSE: {mse:.2f}, RMSE: {rmse:.2f}")
+
+        return r2  # Return R² as primary score
 
 
-def save_regressor(trained_model): 
-    """ 
-    Utility function to save the trained regressor model in part2_model.pickle.
-    """
-    # If you alter this, make sure it works in tandem with load_regressor
+def save_regressor(trained_model):
+    """Save the trained regressor model."""
     with open('part2_model.pickle', 'wb') as target:
         pickle.dump(trained_model, target)
     print("\nSaved model in part2_model.pickle\n")
 
 
-def load_regressor(): 
-    """ 
-    Utility function to load the trained regressor model in part2_model.pickle.
-    """
-    # If you alter this, make sure it works in tandem with save_regressor
+def load_regressor():
+    """Load the trained regressor model."""
     with open('part2_model.pickle', 'rb') as target:
         trained_model = pickle.load(target)
     print("\nLoaded model in part2_model.pickle\n")
     return trained_model
 
 
-
-def perform_hyperparameter_search(): 
-    # Ensure to add whatever inputs you deem necessary to this function
+def perform_hyperparameter_search(x, y):
     """
-    Performs a hyper-parameter for fine-tuning the regressor implemented 
-    in the Regressor class.
-
-    Arguments:
-        Add whatever inputs you need.
-        
-    Returns:
-        The function should return your optimised hyper-parameters. 
-
+    Simplified hyperparameter search using grid search.
+    For the full assignment, you might want to use RandomizedSearchCV or similar.
     """
+    # Smaller grid for faster search
+    param_grid = {
+        'learning_rate': [0.0001, 0.001],
+        'batch_size': [32, 64],
+        'nb_epoch': [100],  # Fixed - use early stopping instead
+        'hidden_layers': [2, 3],
+        'neurons_config': [[128, 64], [64, 32, 16]]
+    }
 
-    #######################################################################
-    #                       ** START OF YOUR CODE **
-    #######################################################################
+    best_score = -np.inf
+    best_params = None
+    best_model = None
 
-    return  # Return the chosen hyper parameters
+    # Simple grid search
+    for lr in param_grid['learning_rate']:
+        for bs in param_grid['batch_size']:
+            for hl, neurons in zip(param_grid['hidden_layers'], param_grid['neurons_config']):
+                print(f"Testing: lr={lr}, bs={bs}, layers={hl}, neurons={neurons}")
 
-    #######################################################################
-    #                       ** END OF YOUR CODE **
-    #######################################################################
+                regressor = Regressor(
+                    x,
+                    nb_epoch=100,
+                    batch_size=bs,
+                    learning_rate=lr,
+                    hidden_layers=hl,
+                    neurons=neurons[:hl]  # Match neurons to layer count
+                )
 
+                regressor.fit(x, y)
+                score = regressor.score(x, y)
+
+                if score > best_score:
+                    best_score = score
+                    best_params = {'lr': lr, 'bs': bs, 'hl': hl, 'neurons': neurons[:hl]}
+                    best_model = regressor
+
+    save_regressor(best_model)
+    print(f"\nBest params: {best_params}")
+    print(f"Best R² score: {best_score:.4f}")
+
+    return best_params
 
 
 def example_main():
-
     output_label = "median_house_value"
+    data = pd.read_csv("housing.csv")
 
-    # Use pandas to read CSV data as it contains various object types
-    # Feel free to use another CSV reader tool
-    # But remember that LabTS tests take Pandas DataFrame as inputs
-    data = pd.read_csv("housing.csv") 
-
-    # Splitting input and output
     x_train = data.loc[:, data.columns != output_label]
     y_train = data.loc[:, [output_label]]
 
-    # Training
-    # This example trains on the whole available dataset. 
-    # You probably want to separate some held-out data 
-    # to make sure the model isn't overfitting
-    regressor = Regressor(x_train, nb_epoch = 10)
+    # Training with good default hyperparameters
+    regressor = Regressor(
+        x_train,
+        nb_epoch=100,
+        learning_rate=0.001,
+        batch_size=32,
+        hidden_layers=3,
+        neurons=[128, 64, 32]
+    )
     regressor.fit(x_train, y_train)
     save_regressor(regressor)
 
-    # Error
-    error = regressor.score(x_train, y_train)
-    print(f"\nRegressor error: {error}\n")
+    # Evaluate
+    score = regressor.score(x_train, y_train)
+    print(f"\nRegressor R² score: {score:.4f}\n")
 
 
 if __name__ == "__main__":
     example_main()
-
