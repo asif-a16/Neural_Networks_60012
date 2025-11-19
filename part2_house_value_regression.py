@@ -239,7 +239,7 @@ def perform_hyperparameter_search(x, y):
     param_grid = {
         'learning_rate': [0.00005, 0.0001, 0.0005, 0.001],  # More options
         'batch_size': [32, 64, 128],  # Add 128,16
-        'nb_epoch': [200],  # Increased from 100
+        'nb_epoch': [100],  # Increased from 100
         'architectures': [  # Better than hidden_layers + neurons_config
             [64, 32],
             [128, 64],
