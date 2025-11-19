@@ -9,6 +9,7 @@ from sklearn.metrics import mean_squared_error, r2_score
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.model_selection import train_test_split
 from itertools import product
+import warnings
 
 
 class Regressor(nn.Module):
@@ -327,6 +328,9 @@ def example_main():
     # Evaluate
     score = regressor.score(x_train, y_train)
     print(f"\nRegressor R² score: {score:.4f}\n")
+    
+warnings.filterwarnings('ignore', category=UserWarning, module='sklearn')
+
 
 
 if __name__ == "__main__":
