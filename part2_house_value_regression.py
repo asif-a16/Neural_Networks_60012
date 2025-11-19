@@ -12,6 +12,7 @@ from itertools import product
 import warnings
 
 
+
 class Regressor(nn.Module):
 
     def __init__(self, x, nb_epoch=100, output_size=1, batch_size=32,
@@ -239,6 +240,7 @@ def perform_hyperparameter_search(x, y):
 
     param_grid = {
         'learning_rate': [0.00005, 0.0001, 0.0005, 0.001], 
+        'batch_size': [ 32, 64,128],
         'nb_epoch': [200],  # Increased from 100
         'architectures': [  # Better than hidden_layers + neurons_config
             [64, 32],
@@ -328,10 +330,7 @@ def example_main():
     # Evaluate
     score = regressor.score(x_train, y_train)
     print(f"\nRegressor R² score: {score:.4f}\n")
-    
 warnings.filterwarnings('ignore', category=UserWarning, module='sklearn')
-
-
 
 if __name__ == "__main__":
     example_main()
