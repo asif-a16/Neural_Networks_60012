@@ -330,7 +330,7 @@ def example_main():
     # Evaluate
     score = regressor.score(x_train, y_train)
     print(f"\nRegressor R² score: {score:.4f}\n")
-warnings.filterwarnings('ignore', category=UserWarning, module='sklearn')
+
 
 if __name__ == "__main__":
     example_main()
