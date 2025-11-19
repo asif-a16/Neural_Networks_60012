@@ -308,6 +308,30 @@ def perform_hyperparameter_search(x, y):
     save_regressor(best_model)
 
     return best_params
+
+# def example_main():
+#     output_label = "median_house_value"
+#     data = pd.read_csv("housing.csv")
+
+#     x_train = data.loc[:, data.columns != output_label]
+#     y_train = data.loc[:, [output_label]]
+
+#     # Training with good default hyperparameters
+#     regressor = Regressor(
+#         x_train,
+#         nb_epoch=100,
+#         learning_rate=0.001,
+#         batch_size=32,
+#         hidden_layers=3,
+#         neurons=[128, 64, 32]
+#     )
+#     regressor.fit(x_train, y_train)
+#     save_regressor(regressor)
+
+#     # Evaluate
+#     score = regressor.score(x_train, y_train)
+#     print(f"\nRegressor R² score: {score:.4f}\n")
+
 def example_main():
     output_label = "median_house_value"
     data = pd.read_csv("housing.csv")
@@ -315,22 +339,21 @@ def example_main():
     x_train = data.loc[:, data.columns != output_label]
     y_train = data.loc[:, [output_label]]
 
-    # Training with good default hyperparameters
-    regressor = Regressor(
-        x_train,
-        nb_epoch=100,
-        learning_rate=0.001,
-        batch_size=32,
-        hidden_layers=3,
-        neurons=[128, 64, 32]
-    )
-    regressor.fit(x_train, y_train)
-    save_regressor(regressor)
-
-    # Evaluate
+    # OPTION 1: Use hyperparameter search
+    print("Starting hyperparameter search...")
+    best_params = perform_hyperparameter_search(x_train, y_train)
+    
+    print(f"\nUsing best hyperparameters: {best_params}")
+    # Note: perform_hyperparameter_search already trains and saves the final model!
+    
+    # Load the best model that was just saved
+    regressor = load_regressor()
+    
+    # Evaluate on training data
     score = regressor.score(x_train, y_train)
-    print(f"\nRegressor R² score: {score:.4f}\n")
+    print(f"\nFinal Regressor R² score: {score:.4f}\n")
 
+warnings.filterwarnings('ignore', category=UserWarning, module='sklearn')
 
 if __name__ == "__main__":
     example_main()
