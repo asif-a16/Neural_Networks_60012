@@ -9,6 +9,7 @@ from sklearn.metrics import mean_squared_error, r2_score
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.model_selection import train_test_split
 from itertools import product
+from sklearn.model_selection import KFold
 
 
 class Regressor(nn.Module):
@@ -232,58 +233,69 @@ def load_regressor():
 
 
 
-def perform_hyperparameter_search(x, y):
-    # 1. split the data into training and validation sets
-    x_train, x_val, y_train, y_val = train_test_split(
-        x, y, test_size=0.2, random_state=42
-    )
-
+def perform_hyperparameter_search(x, y, k_folds=5):
     param_grid = {
-        'learning_rate': [0.0001, 0.001],
-        'batch_size': [32, 64],
-        'nb_epoch': [100],
-        'hidden_layers': [2, 3],
-        'neurons_config': [[128, 64], [64, 32, 16]]
+        'learning_rate': [0.0001, 0.0005, 0.001, 0.005],
+        'batch_size': [32, 64, 128],
+        'nb_epoch': [300],
+        'hidden_layers': [2, 3, 4],
+        'neurons_config': [[256, 128, 64, 32], [128, 64, 32, 16]],
     }
 
     best_score = -np.inf
     best_params = None
+    
+    kf = KFold(n_splits=k_folds, shuffle=True, random_state=42)
 
     for lr in param_grid['learning_rate']:
         for bs in param_grid['batch_size']:
-            for hl, neurons in zip(param_grid['hidden_layers'], param_grid['neurons_config']):
-                neurons_used = neurons[:hl]
-                print(f"Testing: lr={lr}, bs={bs}, layers={hl}, neurons={neurons_used}")
+            for hl in param_grid['hidden_layers']:
+                for neurons in param_grid['neurons_config']:
+                    neurons_used = neurons[:hl]
+                    
+                    # Cross-validation scores for this config
+                    cv_scores = []
+                    
+                    for fold, (train_idx, val_idx) in enumerate(kf.split(x)):
+                        x_train_fold = x[train_idx]
+                        x_val_fold = x[val_idx]
+                        y_train_fold = y[train_idx]
+                        y_val_fold = y[val_idx]
+                        
+                        regressor = Regressor(
+                            x_train_fold,
+                            nb_epoch=param_grid['nb_epoch'][0],
+                            batch_size=bs,
+                            learning_rate=lr,
+                            hidden_layers=hl,
+                            neurons=neurons_used,
+                        )
+                        
+                        regressor.fit(x_train_fold, y_train_fold)
+                        score = regressor.score(x_val_fold, y_val_fold)
+                        cv_scores.append(score)
+                    
+                    # Average score across all folds
+                    avg_score = np.mean(cv_scores)
+                    std_score = np.std(cv_scores)
+                    
+                    print(f"lr={lr}, bs={bs}, layers={hl}, neurons={neurons_used}")
+                    print(f"  CV Score: {avg_score:.4f} (+/- {std_score:.4f})")
+                    
+                    if avg_score > best_score:
+                        best_score = avg_score
+                        best_params = {
+                            'lr': lr,
+                            'bs': bs,
+                            'hl': hl,
+                            'neurons': neurons_used,
+                            'cv_std': std_score
+                        }
 
-                # 2. use the training split to train the model
-                regressor = Regressor(
-                    x_train,
-                    nb_epoch=param_grid['nb_epoch'][0],
-                    batch_size=bs,
-                    learning_rate=lr,
-                    hidden_layers=hl,
-                    neurons=neurons_used,
-                )
+    print(f"\nBest params: {best_params}")
+    print(f"Best CV score: {best_score:.4f} (+/- {best_params['cv_std']:.4f})")
 
-                # 3. train on the training split
-                regressor.fit(x_train, y_train)
-
-                # 4. score on the validation split
-                score = regressor.score(x_val, y_val)
-
-                if score > best_score:
-                    best_score = score
-                    best_params = {
-                        'lr': lr,
-                        'bs': bs,
-                        'hl': hl,
-                        'neurons': neurons_used,
-                    }
-
-    # 5. use best hyperparameters retrain on full dataset to get a new model
-    print(f"\nBest params on validation set: {best_params}")
-    print(f"Best validation R² score: {best_score:.4f}")
-
+    # Retrain on full dataset
     best_model = Regressor(
         x,
         nb_epoch=param_grid['nb_epoch'][0],
