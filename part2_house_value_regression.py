@@ -239,14 +239,15 @@ def perform_hyperparameter_search(x, y):
     )
 
     param_grid = {
-        'learning_rate': [0.00005, 0.0001, 0.0005, 0.001], 
-        'batch_size': [ 32, 64,128],
+        'learning_rate': [0.0001, 0.0005, 0.001],
+        'batch_size': [32, 64, 128],
         'nb_epoch': [200],  # Increased from 100
         'architectures': [  # Better than hidden_layers + neurons_config
             [64, 32],
             [128, 64],
             [256, 128],
             [128, 64, 32],  # One 3-layer option
+            [256, 128, 64],
         ]
     }
 
@@ -260,35 +261,36 @@ def perform_hyperparameter_search(x, y):
 
     for lr in param_grid['learning_rate']:
         for bs in param_grid['batch_size']:
-            for architecture in param_grid['architectures']:
-                current += 1
-                neurons_used = architecture
-                hl = len(architecture)
-                
-                print(f"\n[{current}/{total_configs}] Testing: lr={lr}, bs={bs}, arch={neurons_used}")
+            for epoch in param_grid['nb_epoch']:
+                for architecture in param_grid['architectures']:
+                    current += 1
+                    neurons_used = architecture
+                    hl = len(architecture)
 
-                regressor = Regressor(
-                    x_train,
-                    nb_epoch=param_grid['nb_epoch'][0],
-                    batch_size=bs,
-                    learning_rate=lr,
-                    hidden_layers=hl,
-                    neurons=neurons_used,
-                )
+                    print(f"\n[{current}/{total_configs}] Testing: lr={lr}, bs={bs}, arch={neurons_used}")
 
-                regressor.fit(x_train, y_train)
-                score = regressor.score(x_val, y_val)
-                
-                print(f"  Validation R² score: {score:.4f}")
+                    regressor = Regressor(
+                        x_train,
+                        nb_epoch=epoch,
+                        batch_size=bs,
+                        learning_rate=lr,
+                        hidden_layers=hl,
+                        neurons=neurons_used,
+                    )
 
-                if score > best_score:
-                    best_score = score
-                    best_params = {
-                        'lr': lr,
-                        'bs': bs,
-                        'architecture': neurons_used,
-                    }
-                    print(f"  ✓ New best score!")
+                    regressor.fit(x_train, y_train)
+                    score = regressor.score(x_val, y_val)
+
+                    print(f"  Validation R² score: {score:.4f}")
+
+                    if score > best_score:
+                        best_score = score
+                        best_params = {
+                            'lr': lr,
+                            'bs': bs,
+                            'architecture': neurons_used,
+                        }
+                        print(f"  ✓ New best score!")
 
     print(f"\n{'='*60}")
     print(f"Best params: {best_params}")
