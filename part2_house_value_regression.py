@@ -11,6 +11,7 @@ from sklearn.model_selection import train_test_split
 from joblib import Parallel, delayed
 import warnings
 
+# The hyperparameters used in the first stage of searching.
 HYPERPARAMETERS = {
     'learning_rate': [0.0001, 0.0005, 0.001],
     'batch_size': [32, 64, 128],
