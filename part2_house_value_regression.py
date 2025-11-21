@@ -17,18 +17,8 @@ class Regressor(nn.Module):
 
     def __init__(self, x, nb_epoch=100, output_size=1, batch_size=32,
                  learning_rate=0.001, hidden_layers=3, neurons=[128, 64, 32]):
-        """
-        Initialise the model.
-
-        Arguments:
-            - x {pd.DataFrame} -- Raw input data of shape
-                (batch_size, input_size), used to compute the size
-                of the network.
-            - nb_epoch {int} -- number of epochs to train the network.
-        """
         super(Regressor, self).__init__()
 
-        # Preprocessing the input data and storing model hyperparameters
         X, _ = self._preprocessor(x=x, training=True)
         self.input_size = X.shape[1]
         self.output_size = output_size
@@ -38,7 +28,6 @@ class Regressor(nn.Module):
         self.hidden_layers = hidden_layers
         self.neurons = neurons
 
-        # Build network architecture
         assert len(self.neurons) == self.hidden_layers
         layers = []
         in_features = self.input_size
@@ -48,7 +37,6 @@ class Regressor(nn.Module):
             layers.append(nn.ReLU())
             in_features = n_neurons
 
-        # Output layer
         layers.append(nn.Linear(in_features, self.output_size))
         self.model = nn.Sequential(*layers)
 
@@ -56,7 +44,6 @@ class Regressor(nn.Module):
         self.loss_fnc = nn.MSELoss()
         self.optimizer = torch.optim.Adam(self.model.parameters(), lr=self.learning_rate)
 
-        # For tracking best model
         self.best_mse = np.inf
         self.best_weights = None
 
@@ -97,14 +84,12 @@ class Regressor(nn.Module):
             )
             x = pd.concat([x.drop(columns=categorical_cols), encoded_df], axis=1)
 
-        # Process target
         if y is not None:
             if training:
                 y = self.target_scaler.fit_transform(y.values.reshape(-1, 1))
             else:
                 y = self.target_scaler.transform(y.values.reshape(-1, 1))
 
-        # Convert to tensors
         x = torch.tensor(x.to_numpy(), dtype=torch.float32)
         y = torch.tensor(y, dtype=torch.float32).view(-1, 1) if y is not None else None
 
@@ -138,17 +123,14 @@ class Regressor(nn.Module):
             self.model.train()
             x_train, y_train = self.shuffle(x_train, y_train)
 
-            # Mini-batch training
             for start in range(0, len(x_train), self.batch_size):
                 end = start + self.batch_size
                 batch_x = x_train[start:end]
                 batch_y = y_train[start:end]
 
-                # Forward pass
                 y_hat = self.forward(batch_x)
                 loss = self.loss_fnc(y_hat, batch_y)
 
-                # Backward pass
                 self.optimizer.zero_grad()
                 loss.backward()
                 self.optimizer.step()
@@ -171,7 +153,6 @@ class Regressor(nn.Module):
                 print(f"Early stopping at epoch {epoch + 1}")
                 break
 
-        # Load best weights
         if self.best_weights is not None:
             self.model.load_state_dict(self.best_weights)
 
@@ -215,7 +196,7 @@ class Regressor(nn.Module):
 
         print(f"R² Score: {r2:.4f}, MSE: {mse:.2f}, RMSE: {rmse:.2f}")
 
-        return r2  # Return R² as primary score
+        return r2
 
 
 def save_regressor(trained_model):
@@ -241,12 +222,12 @@ def perform_hyperparameter_search(x, y):
     param_grid = {
         'learning_rate': [0.0001, 0.0005, 0.001],
         'batch_size': [32, 64, 128],
-        'nb_epoch': [200],  # Increased from 100
-        'architectures': [  # Better than hidden_layers + neurons_config
+        'nb_epoch': [200],
+        'architectures': [
             [64, 32],
             [128, 64],
             [256, 128],
-            [128, 64, 32],  # One 3-layer option
+            [128, 64, 32],
             [256, 128, 64],
         ]
     }
@@ -290,14 +271,13 @@ def perform_hyperparameter_search(x, y):
                             'bs': bs,
                             'architecture': neurons_used,
                         }
-                        print(f"  ✓ New best score!")
+                        print(f"  New best score!")
 
     print(f"\n{'='*60}")
     print(f"Best params: {best_params}")
     print(f"Best validation R² score: {best_score:.4f}")
     print(f"{'='*60}")
 
-    # Retrain on full dataset
     best_model = Regressor(
         x,
         nb_epoch=param_grid['nb_epoch'][0],
@@ -311,51 +291,24 @@ def perform_hyperparameter_search(x, y):
 
     return best_params
 
-# def example_main():
-#     output_label = "median_house_value"
-#     data = pd.read_csv("housing.csv")
-
-#     x_train = data.loc[:, data.columns != output_label]
-#     y_train = data.loc[:, [output_label]]
-
-#     # Training with good default hyperparameters
-#     regressor = Regressor(
-#         x_train,
-#         nb_epoch=100,
-#         learning_rate=0.001,
-#         batch_size=32,
-#         hidden_layers=3,
-#         neurons=[128, 64, 32]
-#     )
-#     regressor.fit(x_train, y_train)
-#     save_regressor(regressor)
-
-#     # Evaluate
-#     score = regressor.score(x_train, y_train)
-#     print(f"\nRegressor R² score: {score:.4f}\n")
-
-def example_main():
+def main():
     output_label = "median_house_value"
     data = pd.read_csv("housing.csv")
 
     x_train = data.loc[:, data.columns != output_label]
     y_train = data.loc[:, [output_label]]
 
-    # OPTION 1: Use hyperparameter search
     print("Starting hyperparameter search...")
     best_params = perform_hyperparameter_search(x_train, y_train)
     
     print(f"\nUsing best hyperparameters: {best_params}")
-    # Note: perform_hyperparameter_search already trains and saves the final model!
     
-    # Load the best model that was just saved
     regressor = load_regressor()
     
-    # Evaluate on training data
     score = regressor.score(x_train, y_train)
     print(f"\nFinal Regressor R² score: {score:.4f}\n")
 
 warnings.filterwarnings('ignore', category=UserWarning, module='sklearn')
 
 if __name__ == "__main__":
-    example_main()
+    main()
