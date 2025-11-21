@@ -9,6 +9,9 @@ from sklearn.metrics import mean_squared_error, r2_score
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.model_selection import train_test_split
 from itertools import product
+from joblib import Parallel, delayed
+import io
+import contextlib
 import warnings
 
 
@@ -214,7 +217,7 @@ def load_regressor():
     return trained_model
 
 
-def perform_hyperparameter_search(x, y):
+def perform_hyperparameter_search(x, y, n_jobs=-1):
     x_train, x_val, y_train, y_val = train_test_split(
         x, y, test_size=0.2, random_state=42
     )
@@ -232,10 +235,7 @@ def perform_hyperparameter_search(x, y):
         ]
     }
 
-    best_score = -np.inf
-    best_params = None
-
-    # Create all combinations
+    # Prepare combinations
     combos = list(product(
         param_grid['learning_rate'],
         param_grid['batch_size'],
@@ -244,33 +244,46 @@ def perform_hyperparameter_search(x, y):
     ))
 
     total_configs = len(combos)
+    print(f"Running {total_configs} configurations in parallel…")
 
-    for i, (lr, bs, epoch, architecture) in enumerate(combos, start=1):
-        print(f"\n[{i}/{total_configs}] Testing: lr={lr}, bs={bs}, arch={architecture}")
+    # --- Worker function run in parallel ---
+    def evaluate_combo(idx, lr, bs, epoch, architecture):
+        # Keep the outer progress print
+        print(f"\n[{idx}/{total_configs}] Testing: lr={lr}, bs={bs}, arch={architecture}")
 
-        regressor = Regressor(
-            x_train,
-            nb_epoch=epoch,
-            batch_size=bs,
-            learning_rate=lr,
-            hidden_layers=len(architecture),
-            neurons=architecture,
-        )
+        # Redirect all prints inside Regressor.fit and Regressor.score
+        with contextlib.redirect_stdout(io.StringIO()):
+            regressor = Regressor(
+                x_train,
+                nb_epoch=epoch,
+                batch_size=bs,
+                learning_rate=lr,
+                hidden_layers=len(architecture),
+                neurons=architecture,
+            )
 
-        regressor.fit(x_train, y_train)
-        score = regressor.score(x_val, y_val)
+            regressor.fit(x_train, y_train)
+            score = regressor.score(x_val, y_val)
+
+        # Only print the final summary to the main stdout
         print(f"  Validation R² score: {score:.4f}")
 
-        if score > best_score:
-            best_score = score
-            best_params = {'lr': lr, 'bs': bs, 'architecture': architecture}
-            print("  New best score!")
+        return score, {'lr': lr, 'bs': bs, 'architecture': architecture}
+
+    # --- Execute all configs in parallel ---
+    results = Parallel(n_jobs=n_jobs, prefer="processes")(
+        delayed(evaluate_combo)(i + 1, *combo) for i, combo in enumerate(combos)
+    )
+
+    # Unpack best result
+    best_score, best_params = max(results, key=lambda x: x[0])
 
     print(f"\n{'='*60}")
     print(f"Best params: {best_params}")
     print(f"Best validation R² score: {best_score:.4f}")
     print(f"{'='*60}")
 
+    # --- Train final best model ---
     best_model = Regressor(
         x,
         nb_epoch=param_grid['nb_epoch'][0],
