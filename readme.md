@@ -224,17 +224,6 @@ print(predictions)
 # array([235000.45, 412500.23, 185600.89, ...])
 ```
 
-## Model Architecture
-
-The final neural network consists of:
-
-| Layer    | Output Dimension | Activation | Regularization |
-| -------- | ---------------- | ---------- | -------------- |
-| Input    | 13               | -          | -              |
-| Linear 1 | 128              | ReLU       | Dropout (0.1)  |
-| Linear 2 | 64               | ReLU       | Dropout (0.1)  |
-| Output   | 1                | Linear     | -              |
-
 **Training Details:**
 
 - **Optimizer**: Adam (adaptive learning rate)
@@ -288,7 +277,3 @@ Our systematic 2-stage grid search (2,880 configurations) achieved:
 
 - Reduce batch size in hyperparameter search
 - Or train with best hyperparameters directly (skip grid search)
-
-## References
-
-Dataset source: Pace, R. K. and Barry, R. (1997). Sparse spatial autoregressions. _Statistics & Probability Letters_, 33(3):291–297.
