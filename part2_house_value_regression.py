@@ -277,7 +277,7 @@ def perform_hyperparameter_search(x, y, n_jobs=-1, top_k=5):
             [128, 64, 32],
             [256, 128, 64],
         ],
-        'dropout_rate': [0.0, 0.2],
+        'dropout_rate': [0.0, 0.2, 0.4],
         'weight_decay': [0.0, 0.0001],
     }
 
@@ -314,7 +314,7 @@ def perform_hyperparameter_search(x, y, n_jobs=-1, top_k=5):
     print(f"Top {top_k} models from stage 1:")
     for rank, (score, params, _) in enumerate(top_k_models, 1):
         print(f"{rank}. R²={score:.4f} | lr={params['lr']}, bs={params['bs']}, "
-              f"arch={params['architecture']}")
+              f"arch={params['architecture']}, dr={params['dr']}, wd={params['wd']}")
     print(f"{'=' * 60}")
 
     # ================================================================
@@ -325,15 +325,27 @@ def perform_hyperparameter_search(x, y, n_jobs=-1, top_k=5):
     all_combos_2 = []
 
     for _, best_params, _ in top_k_models:
+        dr_set = []
+        if (best_params['dr'] == 0.0):
+            dr_set = [0.0, 0.1]
+        else:
+            dr_set = [best_params['dr'] - 0.1, best_params['dr'], best_params['dr'] + 0.1]
+
+        wd_set = []
+        if (best_params['wd'] == 0.0):
+            wd_set = [0.0]
+        else:
+            wd_set = [0.0001, 0.0005, 0.001]
+
         param_grid_2 = {
             'learning_rate': [best_params['lr'] * 0.5,
                               best_params['lr'],
-                              best_params['lr'] * 2],
+                              best_params['lr'] * 1.5],
             'batch_size': [best_params['bs']],
             'nb_epoch': [best_params['epoch']],
             'architectures': [best_params['architecture']],
-            'dropout_rate': [0.0, 0.1, 0.2, 0.3],
-            'weight_decay': [0.0, 0.0001, 0.001],
+            'dropout_rate': dr_set,
+            'weight_decay': wd_set,
         }
 
         combos_2 = list(product(
