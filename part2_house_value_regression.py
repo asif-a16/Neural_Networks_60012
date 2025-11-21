@@ -234,44 +234,37 @@ def perform_hyperparameter_search(x, y):
 
     best_score = -np.inf
     best_params = None
-    
-    total_configs = (len(param_grid['learning_rate']) * 
-                    len(param_grid['batch_size']) * 
-                    len(param_grid['architectures']))
-    current = 0
 
-    for lr in param_grid['learning_rate']:
-        for bs in param_grid['batch_size']:
-            for epoch in param_grid['nb_epoch']:
-                for architecture in param_grid['architectures']:
-                    current += 1
-                    neurons_used = architecture
-                    hl = len(architecture)
+    # Create all combinations
+    combos = list(product(
+        param_grid['learning_rate'],
+        param_grid['batch_size'],
+        param_grid['nb_epoch'],
+        param_grid['architectures'],
+    ))
 
-                    print(f"\n[{current}/{total_configs}] Testing: lr={lr}, bs={bs}, arch={neurons_used}")
+    total_configs = len(combos)
 
-                    regressor = Regressor(
-                        x_train,
-                        nb_epoch=epoch,
-                        batch_size=bs,
-                        learning_rate=lr,
-                        hidden_layers=hl,
-                        neurons=neurons_used,
-                    )
+    for i, (lr, bs, epoch, architecture) in enumerate(combos, start=1):
+        print(f"\n[{i}/{total_configs}] Testing: lr={lr}, bs={bs}, arch={architecture}")
 
-                    regressor.fit(x_train, y_train)
-                    score = regressor.score(x_val, y_val)
+        regressor = Regressor(
+            x_train,
+            nb_epoch=epoch,
+            batch_size=bs,
+            learning_rate=lr,
+            hidden_layers=len(architecture),
+            neurons=architecture,
+        )
 
-                    print(f"  Validation R² score: {score:.4f}")
+        regressor.fit(x_train, y_train)
+        score = regressor.score(x_val, y_val)
+        print(f"  Validation R² score: {score:.4f}")
 
-                    if score > best_score:
-                        best_score = score
-                        best_params = {
-                            'lr': lr,
-                            'bs': bs,
-                            'architecture': neurons_used,
-                        }
-                        print(f"  New best score!")
+        if score > best_score:
+            best_score = score
+            best_params = {'lr': lr, 'bs': bs, 'architecture': architecture}
+            print("  New best score!")
 
     print(f"\n{'='*60}")
     print(f"Best params: {best_params}")
