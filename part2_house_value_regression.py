@@ -11,6 +11,20 @@ from sklearn.model_selection import train_test_split
 from joblib import Parallel, delayed
 import warnings
 
+HYPERPARAMETERS = {
+    'learning_rate': [0.0001, 0.0005, 0.001],
+    'batch_size': [32, 64, 128],
+    'nb_epoch': [200],
+    'architectures': [
+        [64, 32],
+        [128, 64],
+        [256, 128],
+        [128, 64, 32],
+        [256, 128, 64],
+    ],
+    'dropout_rate': [0.0, 0.2, 0.4],
+    'weight_decay': [0.0, 0.0001],
+}
 
 class Regressor(nn.Module):
 
@@ -266,20 +280,7 @@ def perform_hyperparameter_search(x, y, n_jobs=-1, top_k=5):
 
     print("Running stage 1 hyperparameter search...")
 
-    param_grid_1 = {
-        'learning_rate': [0.0001, 0.0005, 0.001],
-        'batch_size': [32, 64, 128],
-        'nb_epoch': [200],
-        'architectures': [
-            [64, 32],
-            [128, 64],
-            [256, 128],
-            [128, 64, 32],
-            [256, 128, 64],
-        ],
-        'dropout_rate': [0.0, 0.2, 0.4],
-        'weight_decay': [0.0, 0.0001],
-    }
+    param_grid_1 = HYPERPARAMETERS
 
     combos_1 = list(product(
         param_grid_1['learning_rate'],
@@ -360,8 +361,7 @@ def perform_hyperparameter_search(x, y, n_jobs=-1, top_k=5):
         all_combos_2.extend(combos_2)
 
     total_configs_2 = len(all_combos_2)
-    print(f"Running {total_configs_2} configurations in parallel "
-          f"({total_configs_2 // top_k} per model)...")
+    print(f"Running {total_configs_2} configurations in parallel...")
 
     spin_flag, spin_thread = start_spinner()
 
