@@ -252,8 +252,6 @@ Our systematic 2-stage grid search (2,880 configurations) achieved:
 - **RMSE = $46,800.54** (average prediction error)
 - **Best config**: LR=0.0005, batch=64, architecture=[128, 64], dropout=0.1
 
-**For detailed hyperparameter search results and model analysis**, see our [Technical Report](link-to-report.pdf)
-
 ## Troubleshooting
 
 ### Common Issues
