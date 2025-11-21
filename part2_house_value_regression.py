@@ -8,12 +8,8 @@ import numpy as np
 from sklearn.metrics import mean_squared_error, r2_score
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.model_selection import train_test_split
-from itertools import product
 from joblib import Parallel, delayed
-import io
-import contextlib
 import warnings
-
 
 
 class Regressor(nn.Module):
@@ -56,9 +52,6 @@ class Regressor(nn.Module):
         self.best_weights = None
 
     def _preprocessor(self, x, y=None, training=False):
-        """
-        Preprocess input of the network.
-        """
         if training:
             self.fillValues = SimpleImputer(strategy="mean")
             self.scaler = StandardScaler()
@@ -105,18 +98,13 @@ class Regressor(nn.Module):
 
     @staticmethod
     def shuffle(input_dataset, target_dataset):
-        """Shuffle dataset."""
         indices = torch.randperm(input_dataset.shape[0])
         return input_dataset[indices], target_dataset[indices]
 
     def forward(self, x):
-        """Forward pass through the network."""
         return self.model(x)
 
     def fit(self, x, y):
-        """
-        Regressor training function with early stopping.
-        """
         # Split into train and validation
         x_train, x_val, y_train, y_val = train_test_split(x, y, test_size=0.2, random_state=42)
 
@@ -167,9 +155,6 @@ class Regressor(nn.Module):
         return self
 
     def predict(self, x):
-        """
-        Predict the output corresponding to input x.
-        """
         X, _ = self._preprocessor(x, training=False)
 
         self.model.eval()
@@ -183,9 +168,6 @@ class Regressor(nn.Module):
         return predictions
 
     def score(self, x, y):
-        """
-        Evaluate model performance using R² score.
-        """
         X, Y = self._preprocessor(x, y=y, training=False)
 
         self.model.eval()
@@ -210,14 +192,12 @@ class Regressor(nn.Module):
 
 
 def save_regressor(trained_model):
-    """Save the trained regressor model."""
     with open('part2_model.pickle', 'wb') as target:
         pickle.dump(trained_model, target)
     print("\nSaved model in part2_model.pickle\n")
 
 
 def load_regressor():
-    """Load the trained regressor model."""
     with open('part2_model.pickle', 'rb') as target:
         trained_model = pickle.load(target)
     print("\nLoaded model in part2_model.pickle\n")
@@ -225,11 +205,67 @@ def load_regressor():
 
 
 def perform_hyperparameter_search(x, y, n_jobs=-1):
+    import threading, time, sys, io, contextlib
+    from itertools import product
+
+    def start_spinner():
+        spinner_state = {"done": False}
+
+        def spinner():
+            symbols = ["|", "/", "-", "\\"]
+            i = 0
+            while not spinner_state["done"]:
+                sys.stdout.write(f"\rWorking… {symbols[i % 4]}")
+                sys.stdout.flush()
+                i += 1
+                time.sleep(0.2)
+            sys.stdout.write("\rDone!          \n")
+            sys.stdout.flush()
+
+        t = threading.Thread(target=spinner)
+        t.start()
+        return spinner_state, t
+
+    def evaluate_combo(idx, lr, bs, epoch, architecture, dr, wd, total_configs):
+        buf = io.StringIO()
+
+        buf.write(f"\n[{idx}/{total_configs}] Testing: "
+                  f"lr={lr}, bs={bs}, arch={architecture}, dr={dr}, wd={wd}\n")
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            regressor = Regressor(
+                x_train,
+                nb_epoch=epoch,
+                batch_size=bs,
+                learning_rate=lr,
+                hidden_layers=len(architecture),
+                neurons=architecture,
+                dropout_rate=dr,
+                weight_decay=wd,
+            )
+            regressor.fit(x_train, y_train)
+            score = regressor.score(x_val, y_val)
+
+        buf.write(f"  Validation R² score: {score:.4f}\n")
+
+        return score, {
+            'lr': lr,
+            'bs': bs,
+            'epoch': epoch,
+            'architecture': architecture,
+            'dr': dr,
+            'wd': wd,
+        }, buf.getvalue()
+
+    # ================================================================
+    # Stage 1
+    # ================================================================
     x_train, x_val, y_train, y_val = train_test_split(
         x, y, test_size=0.2, random_state=42
     )
 
     print("Running stage 1 hyperparameter search...")
+
     param_grid_1 = {
         'learning_rate': [0.0001, 0.0005, 0.001],
         'batch_size': [32, 64, 128],
@@ -245,8 +281,7 @@ def perform_hyperparameter_search(x, y, n_jobs=-1):
         'weight_decay': [0.0],
     }
 
-    # Prepare combinations
-    combos = list(product(
+    combos_1 = list(product(
         param_grid_1['learning_rate'],
         param_grid_1['batch_size'],
         param_grid_1['nb_epoch'],
@@ -255,60 +290,46 @@ def perform_hyperparameter_search(x, y, n_jobs=-1):
         param_grid_1['weight_decay'],
     ))
 
-    total_configs = len(combos)
-    print(f"Running {total_configs} configurations in parallel...")
+    total_configs_1 = len(combos_1)
+    print(f"Running {total_configs_1} configurations in parallel...")
 
-    # --- Worker function run in parallel ---
-    def evaluate_combo(idx, lr, bs, epoch, architecture, dr, wd):
-        # Keep the outer progress print
-        print(f"\n[{idx}/{total_configs}] Testing: lr={lr}, bs={bs}, arch={architecture}, dr={dr}, wd={wd}")
+    spin_flag, spin_thread = start_spinner()
 
-        # Redirect all prints inside Regressor.fit and Regressor.score
-        with contextlib.redirect_stdout(io.StringIO()):
-            regressor = Regressor(
-                x_train,
-                nb_epoch=epoch,
-                batch_size=bs,
-                learning_rate=lr,
-                hidden_layers=len(architecture),
-                neurons=architecture,
-                dropout_rate=dr,
-                weight_decay=wd,
-            )
-
-            regressor.fit(x_train, y_train)
-            score = regressor.score(x_val, y_val)
-
-        # Only print the final summary to the main stdout
-        print(f"  Validation R² score: {score:.4f}")
-
-        return score, {'lr': lr, 'bs': bs, 'epoch': epoch, 'architecture': architecture, 'dr': dr, 'wd': wd}
-
-    # --- Execute all configs in parallel ---
-    results = Parallel(n_jobs=n_jobs, prefer="processes")(
-        delayed(evaluate_combo)(i + 1, *combo) for i, combo in enumerate(combos)
+    results_1 = Parallel(n_jobs=n_jobs, prefer="processes")(
+        delayed(evaluate_combo)(i + 1, *combo, total_configs_1)
+        for i, combo in enumerate(combos_1)
     )
 
-    # Unpack best result
-    best_score, best_params = max(results, key=lambda x: x[0])
+    spin_flag["done"] = True
+    spin_thread.join()
+
+    for _, _, block in results_1:
+        print(block, end="")
+
+    best_score_1, best_params_1, _ = max(results_1, key=lambda x: x[0])
 
     print(f"\n{'='*60}")
-    print(f"Best params for stage 1: {best_params}")
-    print(f"Best validation R² score for stage 1: {best_score:.4f}")
+    print("Best params for stage 1:", best_params_1)
+    print(f"Best validation R² score for stage 1: {best_score_1:.4f}")
     print(f"{'='*60}")
 
+    # ================================================================
+    # Stage 2
+    # ================================================================
     print("Running stage 2 hyperparameter search...")
+
     param_grid_2 = {
-        'learning_rate': [best_params['lr'] * 0.5, best_params['lr'], best_params['lr'] * 2],
-        'batch_size': [best_params['bs']],
-        'nb_epoch': [best_params['epoch']],
-        'architectures': [best_params['architecture']],
+        'learning_rate': [best_params_1['lr'] * 0.5,
+                          best_params_1['lr'],
+                          best_params_1['lr'] * 2],
+        'batch_size': [best_params_1['bs']],
+        'nb_epoch': [best_params_1['epoch']],
+        'architectures': [best_params_1['architecture']],
         'dropout_rate': [0.0, 0.1, 0.2, 0.3],
         'weight_decay': [0.0, 0.0001, 0.001],
     }
 
-    # Prepare combinations
-    combos = list(product(
+    combos_2 = list(product(
         param_grid_2['learning_rate'],
         param_grid_2['batch_size'],
         param_grid_2['nb_epoch'],
@@ -317,32 +338,42 @@ def perform_hyperparameter_search(x, y, n_jobs=-1):
         param_grid_2['weight_decay'],
     ))
 
-    total_configs = len(combos)
-    print(f"Running {total_configs} configurations in parallel...")
+    total_configs_2 = len(combos_2)
+    print(f"Running {total_configs_2} configurations in parallel...")
 
-    # --- Execute all configs in parallel ---
-    results = Parallel(n_jobs=n_jobs, prefer="processes")(
-        delayed(evaluate_combo)(i + 1, *combo) for i, combo in enumerate(combos)
+    spin_flag, spin_thread = start_spinner()
+
+    results_2 = Parallel(n_jobs=n_jobs, prefer="processes")(
+        delayed(evaluate_combo)(i + 1, *combo, total_configs_2)
+        for i, combo in enumerate(combos_2)
     )
 
-    # Unpack best result
-    best_score, best_params = max(results, key=lambda x: x[0])
+    spin_flag["done"] = True
+    spin_thread.join()
 
-    # --- Train final best model ---
+    for _, _, block in results_2:
+        print(block, end="")
+
+    best_score_2, best_params_2, _ = max(results_2, key=lambda x: x[0])
+
+    # ================================================================
+    # Final model
+    # ================================================================
     best_model = Regressor(
         x,
-        nb_epoch=best_params['epoch'],
-        batch_size=best_params['bs'],
-        learning_rate=best_params['lr'],
-        hidden_layers=len(best_params['architecture']),
-        neurons=best_params['architecture'],
-        dropout_rate=best_params['dr'],
-        weight_decay=best_params['wd'],
+        nb_epoch=best_params_2['epoch'],
+        batch_size=best_params_2['bs'],
+        learning_rate=best_params_2['lr'],
+        hidden_layers=len(best_params_2['architecture']),
+        neurons=best_params_2['architecture'],
+        dropout_rate=best_params_2['dr'],
+        weight_decay=best_params_2['wd'],
     )
+
     best_model.fit(x, y)
     save_regressor(best_model)
 
-    return best_params
+    return best_params_2
 
 def main():
     output_label = "median_house_value"
