@@ -204,7 +204,7 @@ def load_regressor():
     return trained_model
 
 
-def perform_hyperparameter_search(x, y, n_jobs=-1):
+def perform_hyperparameter_search(x, y, n_jobs=-1, top_k=5):
     import threading, time, sys, io, contextlib
     from itertools import product
 
@@ -277,8 +277,8 @@ def perform_hyperparameter_search(x, y, n_jobs=-1):
             [128, 64, 32],
             [256, 128, 64],
         ],
-        'dropout_rate': [0.0],
-        'weight_decay': [0.0],
+        'dropout_rate': [0.0, 0.2],
+        'weight_decay': [0.0, 0.0001],
     }
 
     combos_1 = list(product(
@@ -306,46 +306,56 @@ def perform_hyperparameter_search(x, y, n_jobs=-1):
     for _, _, block in results_1:
         print(block, end="")
 
-    best_score_1, best_params_1, _ = max(results_1, key=lambda x: x[0])
+    # Sort by score and get top K models
+    results_1_sorted = sorted(results_1, key=lambda x: x[0], reverse=True)
+    top_k_models = results_1_sorted[:top_k]
 
-    print(f"\n{'='*60}")
-    print("Best params for stage 1:", best_params_1)
-    print(f"Best validation R² score for stage 1: {best_score_1:.4f}")
-    print(f"{'='*60}")
+    print(f"\n{'=' * 60}")
+    print(f"Top {top_k} models from stage 1:")
+    for rank, (score, params, _) in enumerate(top_k_models, 1):
+        print(f"{rank}. R²={score:.4f} | lr={params['lr']}, bs={params['bs']}, "
+              f"arch={params['architecture']}")
+    print(f"{'=' * 60}")
 
     # ================================================================
-    # Stage 2
+    # Stage 2 - Test all top K models with regularization
     # ================================================================
-    print("Running stage 2 hyperparameter search...")
+    print(f"\nRunning stage 2 hyperparameter search on top {top_k} models...")
 
-    param_grid_2 = {
-        'learning_rate': [best_params_1['lr'] * 0.5,
-                          best_params_1['lr'],
-                          best_params_1['lr'] * 2],
-        'batch_size': [best_params_1['bs']],
-        'nb_epoch': [best_params_1['epoch']],
-        'architectures': [best_params_1['architecture']],
-        'dropout_rate': [0.0, 0.1, 0.2, 0.3],
-        'weight_decay': [0.0, 0.0001, 0.001],
-    }
+    all_combos_2 = []
 
-    combos_2 = list(product(
-        param_grid_2['learning_rate'],
-        param_grid_2['batch_size'],
-        param_grid_2['nb_epoch'],
-        param_grid_2['architectures'],
-        param_grid_2['dropout_rate'],
-        param_grid_2['weight_decay'],
-    ))
+    for _, best_params, _ in top_k_models:
+        param_grid_2 = {
+            'learning_rate': [best_params['lr'] * 0.5,
+                              best_params['lr'],
+                              best_params['lr'] * 2],
+            'batch_size': [best_params['bs']],
+            'nb_epoch': [best_params['epoch']],
+            'architectures': [best_params['architecture']],
+            'dropout_rate': [0.0, 0.1, 0.2, 0.3],
+            'weight_decay': [0.0, 0.0001, 0.001],
+        }
 
-    total_configs_2 = len(combos_2)
-    print(f"Running {total_configs_2} configurations in parallel...")
+        combos_2 = list(product(
+            param_grid_2['learning_rate'],
+            param_grid_2['batch_size'],
+            param_grid_2['nb_epoch'],
+            param_grid_2['architectures'],
+            param_grid_2['dropout_rate'],
+            param_grid_2['weight_decay'],
+        ))
+
+        all_combos_2.extend(combos_2)
+
+    total_configs_2 = len(all_combos_2)
+    print(f"Running {total_configs_2} configurations in parallel "
+          f"({total_configs_2 // top_k} per model)...")
 
     spin_flag, spin_thread = start_spinner()
 
     results_2 = Parallel(n_jobs=n_jobs, prefer="processes")(
         delayed(evaluate_combo)(i + 1, *combo, total_configs_2)
-        for i, combo in enumerate(combos_2)
+        for i, combo in enumerate(all_combos_2)
     )
 
     spin_flag["done"] = True
@@ -356,9 +366,15 @@ def perform_hyperparameter_search(x, y, n_jobs=-1):
 
     best_score_2, best_params_2, _ = max(results_2, key=lambda x: x[0])
 
+    print(f"\n{'=' * 60}")
+    print("Best params after stage 2:", best_params_2)
+    print(f"Best validation R² score after stage 2: {best_score_2:.4f}")
+    print(f"{'=' * 60}")
+
     # ================================================================
     # Final model
     # ================================================================
+    print("\nTraining final model on full dataset...")
     best_model = Regressor(
         x,
         nb_epoch=best_params_2['epoch'],
